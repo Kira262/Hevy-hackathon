@@ -13,7 +13,7 @@ body {
   font-family: Arial, Helvetica, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
-button, select { font: inherit; }
+button, select, input { font: inherit; }
 button { cursor: pointer; }
 
 .watch-stage {
@@ -55,8 +55,9 @@ button { cursor: pointer; }
   position: absolute;
   z-index: 3;
   top: 22px;
-  left: 38px;
-  right: 38px;
+  /* The face's corners are round enough to clip anything nearer the edge at this height. */
+  left: 74px;
+  right: 74px;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -71,6 +72,8 @@ button { cursor: pointer; }
   font-size: 13px;
   letter-spacing: 0;
 }
+.hr-readout { margin-left: auto; color: #fff; font-size: 12px; letter-spacing: 0; white-space: nowrap; }
+.hr-readout:not(.live) { opacity: 0.55; }
 .source-dot { width: 7px; height: 7px; border-radius: 50%; background: #9da5b2; }
 .source-dot.hevy { background: var(--lime); box-shadow: 0 0 10px rgba(223, 255, 63, 0.6); }
 .reset {
@@ -123,6 +126,23 @@ button { cursor: pointer; }
   padding: 0 8px;
   font-size: 11px;
 }
+.hr-picker { width: 220px; max-width: 100%; color: var(--muted); font-size: 11px; }
+.hr-picker label, .hr-picker div { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.start-screen .hr-picker select, .hr-picker input, .hr-picker button {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  margin: 0;
+  padding: 0 8px;
+  border: 1px solid #343a46;
+  border-radius: 8px;
+  background: #191d26;
+  color: #fff;
+  font-size: 11px;
+}
+.hr-picker input + button { flex: none; }
+/* Make room for the connect row on a small face. */
+.start-screen:has(.hr-picker div) .meta { display: none; }
 .status-message {
   max-width: 220px;
   margin: 2px 0 6px;

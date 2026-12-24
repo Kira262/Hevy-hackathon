@@ -1,6 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { isRecovered, RECOVERY, recoveryTarget } from "./hr/recovery";
+import type { HrSourceKind } from "./hr/types";
+import { useHeartRate } from "./hr/useHeartRate";
 
 type Exercise = {
   id: string;
@@ -29,6 +32,9 @@ const sampleRoutine: Routine = {
 
 type Mode = "start" | "set" | "rest" | "complete";
 
+const REST_SECONDS = 20; // plain rest, when there is no live heart rate to go by
+const RECOVERY_BONUS = 25;
+
 const authMessages: Record<string, string> = {
   denied: "Hevy access was declined. Sample mode is ready.",
   state: "The Hevy sign-in expired. Try connecting again.",
@@ -46,29 +52,80 @@ export default function Home() {
   const [progress, setProgress] = useState(0);
   const [streak, setStreak] = useState(0);
   const [score, setScore] = useState(0);
-  const [restLeft, setRestLeft] = useState(20);
+  const [restSeconds, setRestSeconds] = useState(0);
   const [routines, setRoutines] = useState<Routine[]>([]);
   const [username, setUsername] = useState<string | null>(null);
   const [motionEnabled, setMotionEnabled] = useState(false);
   const [motionStatus, setMotionStatus] = useState("Tap works too");
   const progressRef = useRef(0);
+  const hr = useHeartRate();
+  const { setPhase } = hr;
+  const [hrChoice, setHrChoice] = useState<HrSourceKind | "off">("off");
+  const [pulsoidToken, setPulsoidToken] = useState("");
+  const [setPeak, setSetPeak] = useState(0);
+  const [setBase, setSetBase] = useState(0); // lowest reading during the set; 0 = none yet
+  const [questPeak, setQuestPeak] = useState(0);
+
+  const liveBpm = hr.status === "live" ? hr.bpm : null;
+  // Peaks only rise and the base only falls, so adjusting them during render settles
+  // after one extra pass. The peak keeps rising into rest because wrist sensors lag.
+  const playing = mode === "set" || mode === "rest";
+  if (liveBpm !== null && playing && liveBpm > setPeak) setSetPeak(liveBpm);
+  if (liveBpm !== null && playing && liveBpm > questPeak) setQuestPeak(liveBpm);
+  if (liveBpm !== null && mode === "set" && (setBase === 0 || liveBpm < setBase)) setSetBase(liveBpm);
+  // null when the set barely moved the heart: rest then runs on the plain timer.
+  const target = setBase > 0 ? recoveryTarget(setPeak, setBase) : null;
+  const gated = liveBpm !== null && target !== null;
 
   useEffect(() => {
     void loadHevy();
   }, []);
 
   useEffect(() => {
+    setPhase(mode === "set" ? "work" : mode === "rest" ? "rest" : "idle");
+  }, [mode, setPhase]);
+
+  // An effect event reads the latest heart rate without making it a dependency of the
+  // timer below. Otherwise every new reading would restart the second and stall the rest.
+  const onRestTick = useEffectEvent(() => {
+    const elapsed = restSeconds + 1;
+    const done = gated
+      ? isRecovered({ peakBpm: setPeak, baseBpm: setBase, bpm: liveBpm, restSeconds: elapsed })
+      : elapsed >= REST_SECONDS;
+    if (!done) {
+      setRestSeconds(elapsed);
+      return;
+    }
+    if (gated && elapsed < RECOVERY.maxRestSeconds) setScore((value) => value + RECOVERY_BONUS);
+    endRest();
+  });
+
+  useEffect(() => {
     if (mode !== "rest") return;
-    const timer = window.setTimeout(() => {
-      if (restLeft <= 1) {
-        setMode("set");
-        setRestLeft(20);
-      } else {
-        setRestLeft(restLeft - 1);
-      }
-    }, 1000);
+    const timer = window.setTimeout(() => onRestTick(), 1000);
     return () => window.clearTimeout(timer);
-  }, [mode, restLeft]);
+  }, [mode, restSeconds]);
+
+  function endRest() {
+    setMode("set");
+    setRestSeconds(0);
+    setSetPeak(0);
+    setSetBase(0);
+  }
+
+  function chooseHr(choice: HrSourceKind | "off") {
+    setHrChoice(choice);
+    setPulsoidToken("");
+    hr.disconnect();
+    // Bluetooth and Pulsoid wait for the Connect button.
+    if (choice === "simulator") void hr.connect(choice);
+  }
+
+  function connectHr(event: React.FormEvent) {
+    event.preventDefault();
+    if (hrChoice === "pulsoid") void hr.connect(hrChoice, { pulsoidToken: pulsoidToken.trim() });
+    else if (hrChoice === "bluetooth") void hr.connect(hrChoice);
+  }
 
   async function loadHevy() {
     const auth = new URLSearchParams(window.location.search).get("auth");
@@ -108,7 +165,10 @@ export default function Home() {
     progressRef.current = 0;
     setStreak(0);
     setScore(0);
-    setRestLeft(20);
+    setRestSeconds(0);
+    setSetPeak(0);
+    setSetBase(0);
+    setQuestPeak(0);
     setMotionEnabled(false);
     setMotionStatus("Tap works too");
   }
@@ -177,11 +237,9 @@ export default function Home() {
       setStreak((value) => value + 5);
       setScore((value) => value + 50);
       if (setNumber < exercise.sets) {
-        setRestLeft(20);
         setSetNumber((value) => value + 1);
         setMode("rest");
       } else if (exerciseIndex < routine.exercises.length - 1) {
-        setRestLeft(20);
         setSetNumber(1);
         setExerciseIndex((value) => value + 1);
         setMode("rest");
@@ -234,6 +292,15 @@ export default function Home() {
         <header className="watch-header">
           <span className={`source-dot ${source}`} />
           <span>{source === "hevy" ? "HEVY LIVE" : "HEVY SAMPLE"}</span>
+          {hr.status !== "off" && (
+            <span
+              className={`hr-readout ${hr.status}`}
+              role="img"
+              aria-label={liveBpm !== null ? `Heart rate ${liveBpm} BPM` : hr.status === "connecting" ? "Heart rate connecting" : "No heart rate signal"}
+            >
+              ♥{"\uFE0E"} {liveBpm ?? (hr.status === "connecting" ? "…" : "--")}
+            </span>
+          )}
           <strong>{score}</strong>
         </header>
 
@@ -254,7 +321,35 @@ export default function Home() {
                 {[sampleRoutine, ...routines].map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
               </select>
             )}
-            {message && <p className="status-message">{message}</p>}
+            <form className="hr-picker" onSubmit={connectHr}>
+              <label>
+                Heart rate
+                <select value={hrChoice} onChange={(event) => chooseHr(event.target.value as HrSourceKind | "off")}>
+                  <option value="off">Off</option>
+                  <option value="simulator">Demo</option>
+                  <option value="bluetooth" disabled={!hr.bluetoothSupported}>Bluetooth strap</option>
+                  <option value="pulsoid">Pulsoid</option>
+                </select>
+              </label>
+              {(hrChoice === "bluetooth" || hrChoice === "pulsoid") && hr.status !== "live" && (
+                <div>
+                  {hrChoice === "pulsoid" && (
+                    <input
+                      type="password"
+                      aria-label="Pulsoid token"
+                      placeholder="Pulsoid token"
+                      autoComplete="off"
+                      required
+                      value={pulsoidToken}
+                      onChange={(event) => setPulsoidToken(event.target.value)}
+                    />
+                  )}
+                  <button type="submit" disabled={hr.status === "connecting"}>Connect{hrChoice === "bluetooth" && " strap"}</button>
+                </div>
+              )}
+            </form>
+            {/* One message at a time: the face has no room for two. */}
+            {hr.error ? <p className="status-message" role="alert">{hr.error}</p> : message && <p className="status-message">{message}</p>}
             <button className="start-button" type="button" onClick={startSet} disabled={!exercise}>Start quest</button>
             {username ? (
               <button className="hevy-link" type="button" onClick={disconnect}>Disconnect {username}</button>
@@ -280,11 +375,11 @@ export default function Home() {
         )}
 
         {mode === "rest" && exercise && (
-          <button className="rest-screen" type="button" onClick={() => setMode("set")}>
+          <button className="rest-screen" type="button" onClick={endRest}>
             <p className="kicker">RECOVER</p>
-            <div className="rest-ring"><strong>{restLeft}</strong><small>SEC</small></div>
+            <div className="rest-ring"><strong>{gated ? liveBpm : Math.max(REST_SECONDS - restSeconds, 0)}</strong><small>{gated ? "BPM" : "SEC"}</small></div>
             <h1>Next: {exercise.title}</h1>
-            <p>Set {setNumber} is ready</p>
+            <p>{gated ? `Recover to ${target} for +${RECOVERY_BONUS}` : `Set ${setNumber} is ready`}</p>
             <span className="tap-label">TAP TO SKIP</span>
           </button>
         )}
@@ -295,6 +390,7 @@ export default function Home() {
             <p className="kicker">QUEST COMPLETE</p>
             <h1>{score} pts</h1>
             <p>{routine.exercises.length} moves cleared</p>
+            {questPeak > 0 && <p>Peak <span role="img" aria-label="heart rate">♥{"\uFE0E"}</span> {questPeak}</p>}
             <button className="start-button" type="button" onClick={resetGame}>Play again</button>
           </div>
         )}
