@@ -11,7 +11,7 @@ Build a mobile web companion that compares one routine against two gym inventori
 ## Scope decisions
 
 | Priority | Deliverable | Effort | Why it earns time |
-|---|---|---:|---|
+| --- | --- | ---: | --- |
 | P0 | Test read access, define routine format and provide synthetic data | 3 h | Establish an honest Hevy demo path immediately |
 | P0 | Manual branch picker, two inventories and editable equipment checklist | 3 h | Works without location permissions or a venue provider |
 | P0 | Exercise requirements, compatibility results and missing items | 4 h | Makes the difference between gyms visible |
@@ -37,7 +37,7 @@ The report (pp. 3–6, 11) distinguishes completed workouts and routine data fro
 Use one TypeScript app with React and Next.js route handlers. Run locally with a narrow phone viewport. Keep inventories and rules in versioned JSON. Store only inventory overrides and optional preferences locally. Keep imported routine contents and draft changes in memory. A reset action clears companion state.
 
 | Component | Contract |
-|---|---|
+| --- | --- |
 | Routine provider | List routine IDs and titles, then load a selected routine through a server handler or fixture adapter. Return source, routine ID, title and ordered exercise rows. |
 | Exercise row | Stable row ID, template ID, display title, set targets, rest seconds and optional superset group. Distinguish repeated exercises by row ID. |
 | Gym | Local branch ID, display name, equipment IDs, inventory source and last reviewed date. A checklist toggle changes only that branch. |
@@ -62,7 +62,7 @@ Use one TypeScript app with React and Next.js route handlers. Run locally with a
 Downtown has a rack, barbell, plates, flat bench, dumbbells and a lat pulldown station. Hotel has dumbbells and a flat bench. These are fictional branches.
 
 | Original | Required equipment | Hotel result |
-|---|---|---|
+| --- | --- | --- |
 | Barbell bench press | Rack, barbell, plates, flat bench | Offer dumbbell bench press |
 | Barbell back squat | Rack, barbell, plates | Offer dumbbell goblet squat |
 | Lat pulldown | Lat pulldown station | Unresolved, no reviewed alternative |
@@ -75,7 +75,7 @@ Downtown starts at **6/6**. Hotel starts at **3/6** and reaches **5/6** after bo
 ## Weekend execution
 
 | Focused hours | Builder A — integration and rules | Builder B — product and UI | Exit check |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 0–2 | Time-box credentials, agree data contract, build fixture adapter | Sketch phone flow, seed branches and checklist | Both render the same six rows |
 | 2–5 | Implement pure matcher, alternatives and fixture tests | Build branch switch and missing-item rows | 6/6 changes to 3/6 with correct reasons |
 | 5–8 | Implement draft state, invalidation and target handling | Wire approval, undo, summary and copy | Hotel reaches 5/6 and unresolved row stays visible |

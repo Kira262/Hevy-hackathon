@@ -4,10 +4,12 @@
 
 1. On a Mac, install Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 2. Open Terminal in `RepQuestApple` and run:
+
    ```bash
    xcodegen generate
    open RepQuest.xcodeproj
    ```
+
 3. In Xcode, select the iPhone and paired Apple Watch, then press **Run**.
 4. Open Rep Quest on your iPhone, enter your Hevy API key, and load routines.
 5. Choose a routine to send it to your watch, then tap **Start Quest**.
