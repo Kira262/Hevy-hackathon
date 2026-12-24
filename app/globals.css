@@ -145,6 +145,18 @@ button { cursor: pointer; }
   box-shadow: 0 8px 24px rgba(223, 255, 63, 0.12);
 }
 .start-button:disabled { opacity: 0.45; }
+.hevy-link {
+  margin-top: 8px;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  color: #c9d0dc;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-decoration: underline;
+  text-transform: uppercase;
+}
 .rep-button {
   width: 100%;
   height: 100%;
