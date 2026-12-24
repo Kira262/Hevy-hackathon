@@ -29,6 +29,13 @@ const sampleRoutine: Routine = {
 
 type Mode = "start" | "set" | "rest" | "complete";
 
+const authMessages: Record<string, string> = {
+  denied: "Hevy access was declined. Sample mode is ready.",
+  state: "The Hevy sign-in expired. Try connecting again.",
+  failed: "Hevy sign-in failed. Try connecting again.",
+  not_configured: "Hevy sign-in is not set up on this server.",
+};
+
 export default function Home() {
   const [routine, setRoutine] = useState<Routine>(sampleRoutine);
   const [source, setSource] = useState<"sample" | "hevy">("sample");
@@ -41,6 +48,7 @@ export default function Home() {
   const [score, setScore] = useState(0);
   const [restLeft, setRestLeft] = useState(20);
   const [routines, setRoutines] = useState<Routine[]>([]);
+  const [username, setUsername] = useState<string | null>(null);
   const [motionEnabled, setMotionEnabled] = useState(false);
   const [motionStatus, setMotionStatus] = useState("Tap works too");
   const progressRef = useRef(0);
@@ -51,28 +59,42 @@ export default function Home() {
 
   useEffect(() => {
     if (mode !== "rest") return;
-    if (restLeft <= 0) {
-      setMode("set");
-      setRestLeft(20);
-      return;
-    }
-    const timer = window.setTimeout(() => setRestLeft((value) => value - 1), 1000);
+    const timer = window.setTimeout(() => {
+      if (restLeft <= 1) {
+        setMode("set");
+        setRestLeft(20);
+      } else {
+        setRestLeft(restLeft - 1);
+      }
+    }, 1000);
     return () => window.clearTimeout(timer);
   }, [mode, restLeft]);
 
   async function loadHevy() {
-    setMessage("");
+    const auth = new URLSearchParams(window.location.search).get("auth");
+    if (auth) {
+      window.history.replaceState(null, "", window.location.pathname);
+      setMessage(authMessages[auth] ?? authMessages.failed);
+    }
     try {
       const response = await fetch("/api/hevy/routines");
       const data = await response.json();
       setRoutines(data.routines ?? []);
+      setUsername(data.connected ? (data.username || "Hevy") : null);
       if (data.error) setMessage(data.error);
     } catch {
       setMessage("Could not reach Hevy. Sample mode is ready.");
     }
   }
 
-  function useRoutine(nextRoutine: Routine) {
+  async function disconnect() {
+    await fetch("/api/hevy/logout", { method: "POST" }).catch(() => {});
+    setRoutines([]);
+    setUsername(null);
+    pickRoutine(sampleRoutine);
+  }
+
+  function pickRoutine(nextRoutine: Routine) {
     setRoutine(nextRoutine);
     setSource(nextRoutine.id === "sample" ? "sample" : "hevy");
     resetGame();
@@ -96,11 +118,6 @@ export default function Home() {
     const parsed = Number.parseInt(exercise?.target ?? "0", 10);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 8;
   }, [exercise]);
-
-  useEffect(() => {
-    setProgress(0);
-    progressRef.current = 0;
-  }, [exerciseIndex, setNumber]);
 
   const isChestExercise = useCallback((item: Exercise | undefined) => {
     if (!item) return false;
@@ -150,11 +167,13 @@ export default function Home() {
   const tapRep = useCallback(() => {
     if (mode !== "set") return;
     const nextProgress = progressRef.current + 1;
-    progressRef.current = nextProgress;
-    setProgress(nextProgress);
+    const setDone = nextProgress >= reps;
+    // A finished set starts the next one from zero.
+    progressRef.current = setDone ? 0 : nextProgress;
+    setProgress(progressRef.current);
     setStreak((value) => value + 1);
     setScore((value) => value + 10);
-    if (nextProgress >= reps) {
+    if (setDone) {
       setStreak((value) => value + 5);
       setScore((value) => value + 50);
       if (setNumber < exercise.sets) {
@@ -228,15 +247,20 @@ export default function Home() {
                 aria-label="Choose Hevy routine"
                 value={routine.id}
                 onChange={(event) => {
-                  const next = routines.find((item) => item.id === event.target.value);
-                  if (next) useRoutine(next);
+                  const next = [sampleRoutine, ...routines].find((item) => item.id === event.target.value);
+                  if (next) pickRoutine(next);
                 }}
               >
-                {routines.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+                {[sampleRoutine, ...routines].map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
               </select>
             )}
             {message && <p className="status-message">{message}</p>}
             <button className="start-button" type="button" onClick={startSet} disabled={!exercise}>Start quest</button>
+            {username ? (
+              <button className="hevy-link" type="button" onClick={disconnect}>Disconnect {username}</button>
+            ) : (
+              <a className="hevy-link" href="/api/hevy/login">Connect Hevy</a>
+            )}
           </div>
         )}
 

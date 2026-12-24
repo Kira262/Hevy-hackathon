@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
+import { SESSION_COOKIE, config, cookieOptions, refreshSession, seal, unseal } from "../oauth";
 
 type HevySet = {
   reps?: number | null;
@@ -31,38 +32,67 @@ function readReps(set: HevySet) {
   return null;
 }
 
-export async function GET(request: Request) {
-  const key = process.env.HEVY_API_KEY;
-  if (!key) {
-    return NextResponse.json({
-      source: "sample",
-      configured: false,
-      routines: [],
-      error: "HEVY_API_KEY is not configured. Add it server-side to import live routines.",
-    });
+const SESSION_MAX_AGE = 60 * 60 * 24 * 90;
+
+export async function GET(request: NextRequest) {
+  // Read the cookie first: touching the request keeps Next from prerendering this route at build.
+  const sealed = request.cookies.get(SESSION_COOKIE)?.value;
+  const cfg = config();
+  let session = cfg && unseal(sealed, cfg.sessionSecret);
+  if (!cfg || !session) {
+    return NextResponse.json({ source: "sample", configured: Boolean(cfg), connected: false, routines: [] });
   }
 
-  const url = new URL(request.url);
-  const page = url.searchParams.get("page") ?? "1";
+  let refreshed = false;
+  // Every exit goes through here so a rotated refresh token is never lost.
+  const reply = (body: { routines?: unknown[]; error?: string }, connected = true) => {
+    const response = NextResponse.json({
+      source: body.routines ? "hevy" : "sample",
+      configured: true,
+      connected,
+      username: connected ? session!.username : undefined,
+      routines: [],
+      ...body,
+    });
+    if (!connected) response.cookies.delete(SESSION_COOKIE);
+    else if (refreshed) {
+      response.cookies.set(SESSION_COOKIE, seal(session!, cfg.sessionSecret), cookieOptions(request, SESSION_MAX_AGE));
+    }
+    return response;
+  };
+  const expired = () => reply({ error: "Your Hevy connection expired. Connect again." }, false);
+
+  const page = request.nextUrl.searchParams.get("page") ?? "1";
 
   try {
+    // ponytail: two tabs refreshing at once can burn the single-use refresh token and force a
+    // reconnect. Add a server-side lock or token store if that shows up in practice.
+    if (session.expiresAt - Date.now() < 60_000) {
+      const next = await refreshSession(cfg, session);
+      if (!next) return expired();
+      session = next;
+      refreshed = true;
+    }
+
     const response = await fetch(
       `https://api.hevyapp.com/v1/routines?page=${encodeURIComponent(page)}&pageSize=5`,
       {
-        headers: { "api-key": key },
+        headers: { Authorization: `Bearer ${session.access}` },
         redirect: "error",
         signal: AbortSignal.timeout(8000),
       },
     );
 
+    if (response.status === 401) return expired();
     if (!response.ok) {
-      const error =
-        response.status === 429
-          ? "Hevy rate limit reached. Try again later."
-          : [401, 403].includes(response.status)
-            ? "The Hevy API key was rejected."
-            : "Hevy could not load routines.";
-      return NextResponse.json({ source: "sample", configured: true, routines: [], error });
+      return reply({
+        error:
+          response.status === 429
+            ? "Hevy rate limit reached. Try again later."
+            : response.status === 403
+              ? "This app is not allowed to read routines. Check its scopes in the Hevy Developer Portal."
+              : "Hevy could not load routines.",
+      });
     }
 
     const data = await response.json();
@@ -85,13 +115,8 @@ export async function GET(request: Request) {
       }),
     }));
 
-    return NextResponse.json({ source: "hevy", configured: true, routines });
+    return reply({ routines });
   } catch {
-    return NextResponse.json({
-      source: "sample",
-      configured: true,
-      routines: [],
-      error: "Could not reach Hevy. Check your connection and retry.",
-    });
+    return reply({ error: "Could not reach Hevy. Check your connection and retry." });
   }
 }
