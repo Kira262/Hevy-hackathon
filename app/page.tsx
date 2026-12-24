@@ -59,12 +59,14 @@ export default function Home() {
 
   useEffect(() => {
     if (mode !== "rest") return;
-    if (restLeft <= 0) {
-      setMode("set");
-      setRestLeft(20);
-      return;
-    }
-    const timer = window.setTimeout(() => setRestLeft((value) => value - 1), 1000);
+    const timer = window.setTimeout(() => {
+      if (restLeft <= 1) {
+        setMode("set");
+        setRestLeft(20);
+      } else {
+        setRestLeft(restLeft - 1);
+      }
+    }, 1000);
     return () => window.clearTimeout(timer);
   }, [mode, restLeft]);
 
@@ -117,11 +119,6 @@ export default function Home() {
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 8;
   }, [exercise]);
 
-  useEffect(() => {
-    setProgress(0);
-    progressRef.current = 0;
-  }, [exerciseIndex, setNumber]);
-
   const isChestExercise = useCallback((item: Exercise | undefined) => {
     if (!item) return false;
     const title = item.title.toLowerCase();
@@ -170,11 +167,13 @@ export default function Home() {
   const tapRep = useCallback(() => {
     if (mode !== "set") return;
     const nextProgress = progressRef.current + 1;
-    progressRef.current = nextProgress;
-    setProgress(nextProgress);
+    const setDone = nextProgress >= reps;
+    // A finished set starts the next one from zero.
+    progressRef.current = setDone ? 0 : nextProgress;
+    setProgress(progressRef.current);
     setStreak((value) => value + 1);
     setScore((value) => value + 10);
-    if (nextProgress >= reps) {
+    if (setDone) {
       setStreak((value) => value + 5);
       setScore((value) => value + 50);
       if (setNumber < exercise.sets) {
